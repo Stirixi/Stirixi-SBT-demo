@@ -1,3 +1,4 @@
+// Core Solana + SPL helpers used to talk to devnet, build accounts, and submit transactions.
 import {
   Connection,
   Keypair,
@@ -21,7 +22,7 @@ import crypto from "crypto";
 import fs from "fs";
 
 // ------------------------------------
-// CONFIG
+// CONFIG: load devnet connection + keypairs + demo analytics payload.
 // ------------------------------------
 const connection = new Connection(clusterApiUrl("devnet"), "confirmed");
 const payer = Keypair.fromSecretKey(
@@ -43,8 +44,10 @@ const hash = crypto
   .update(JSON.stringify(engineerData))
   .digest("hex");
 
+// Require at least 0.5 SOL before attempting any instructions so rent + fees succeed.
 const MIN_PAYER_BALANCE = 0.5 * LAMPORTS_PER_SOL;
 
+// Request an airdrop if the authority wallet has run dry.
 async function ensurePayerFunded() {
   const balance = await connection.getBalance(payer.publicKey);
   if (balance >= MIN_PAYER_BALANCE) {
@@ -71,10 +74,14 @@ async function ensurePayerFunded() {
   console.log("Engineer Wallet:", engineerWallet.publicKey.toBase58());
 
   try {
+    // Make sure fees + rent are covered before we touch the chain.
     await ensurePayerFunded();
 
     // ------------------------------------
     // CREATE NON-TRANSFERABLE TOKEN-2022 MINT
+    // 1) create account owned by Token-2022
+    // 2) attach the NonTransferable extension
+    // 3) initialize mint authority + decimals
     // ------------------------------------
     const mintKeypair = Keypair.generate();
 
@@ -125,6 +132,7 @@ async function ensurePayerFunded() {
     // ------------------------------------
     // CREATE TOKEN ACCOUNT FOR ENGINEER
     // ------------------------------------
+    // Associated token accounts hold tokens for a wallet + mint pair.
     const tokenAccount = await getOrCreateAssociatedTokenAccount(
       connection,
       payer,
@@ -139,7 +147,7 @@ async function ensurePayerFunded() {
     console.log("🧩 Token Account:", tokenAccount.address.toBase58());
 
     // ------------------------------------
-    // MINT THE SOULBOUND TOKEN
+    // MINT THE SOULBOUND TOKEN (exactly 1 token to the engineer wallet)
     // ------------------------------------
     await mintTo(
       connection,
@@ -161,8 +169,9 @@ async function ensurePayerFunded() {
     console.log("Engineer Metrics Hash:", hash);
     console.log("Engineer Data:", engineerData);
     console.log("SBT successfully minted on Solana Devnet!");
-    console.log("Check on Explorer:", `https://explorer.solana.com/address/${mint.toBase58()}?cluster=devnet`);
+  console.log("Check on Explorer:", `https://explorer.solana.com/address/${mint.toBase58()}?cluster=devnet`);
   } catch (error) {
+    // Surface precise Solana errors (with logs) so debugging is approachable.
     if (error instanceof SendTransactionError) {
       console.error("Transaction failed:", error.message);
       try {
